@@ -154,8 +154,6 @@ function displaySubjects() {
       name.textContent = subject.name;
       information.appendChild(name);
 
-
-
       if (subject.aliases && subject.aliases.length > 0) {
         const aliases = document.createElement("p");
         aliases.textContent =
@@ -214,6 +212,8 @@ function getSubjectFormData() {
   const name =
     document.getElementById("customSubjectName").value.trim();
 
+  // 正式名称は表示名と同じものにする
+  const officialName = name;
 
   const aliases =
     document.getElementById("customAliases").value
@@ -276,6 +276,7 @@ async function saveSubjectFromForm() {
         ...oldSubject,
         category: data.category,
         name: data.name,
+        officialName: data.officialName,
         aliases: data.aliases
       };
 
