@@ -547,9 +547,31 @@ async function getTesseractWorker(statusElement) {
 // 写真内の曜日・時限ごとのマスの位置
 // xは月〜金の左右境界、yは1〜7限の上下境界
 const SCHOOL_TIMETABLE_TEMPLATE = {
-  x: [0.137, 0.306, 0.473, 0.641, 0.809, 0.988],
-  y: [0.222, 0.328, 0.434, 0.544, 0.651, 0.758, 0.865, 0.975],
-  dayIds: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  x: [
+    0.137,
+    0.309,
+    0.476,
+    0.644,
+    0.816,
+    0.984
+  ],
+  y: [
+    0.223,
+    0.333,
+    0.443,
+    0.552,
+    0.662,
+    0.771,
+    0.880,
+    0.990
+  ],
+  dayIds: [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday"
+  ],
   dayNames: ["月", "火", "水", "木", "金"]
 };
 
