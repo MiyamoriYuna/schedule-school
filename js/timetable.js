@@ -1,3 +1,4 @@
+
 // ==============================
 // 時間割設定
 // ==============================
@@ -92,8 +93,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // 教科一覧を取得
-    availableSubjects = (await getSubjects())
-  .filter(subject => subject.grade === currentGrade);
+    availableSubjects = await getSubjects();
 
     // 時間割の表を作成
     createTimetable();
@@ -486,7 +486,7 @@ function setupTimetablePhotoPreview() {
 }
 
 // ==============================
-// 時間割写真の文字読み取り（改善版）
+// 時間割写真の文字読み取り
 // 現在の学校の時間割形式（月〜金・1〜7限）に対応
 // ==============================
 
@@ -513,7 +513,7 @@ async function getTesseractWorker(statusElement) {
   if (!timetableOcrWorkerPromise) {
     timetableOcrWorkerPromise = (async () => {
       await loadTesseract();
-      const worker = await Tesseract.createWorker("jpn+eng", 1, {
+      const worker = await Tesseract.createWorker("jpn", 1, {
         logger: (message) => {
           if (!statusElement) return;
           if (message.status === "loading language traineddata") {
@@ -547,31 +547,9 @@ async function getTesseractWorker(statusElement) {
 // 写真内の曜日・時限ごとのマスの位置
 // xは月〜金の左右境界、yは1〜7限の上下境界
 const SCHOOL_TIMETABLE_TEMPLATE = {
-  x: [
-    0.137,
-    0.309,
-    0.476,
-    0.644,
-    0.816,
-    0.984
-  ],
-  y: [
-    0.223,
-    0.333,
-    0.443,
-    0.552,
-    0.662,
-    0.771,
-    0.880,
-    0.990
-  ],
-  dayIds: [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday"
-  ],
+  x: [0.137, 0.306, 0.473, 0.641, 0.809, 0.988],
+  y: [0.222, 0.328, 0.434, 0.544, 0.651, 0.758, 0.865, 0.975],
+  dayIds: ["monday", "tuesday", "wednesday", "thursday", "friday"],
   dayNames: ["月", "火", "水", "木", "金"]
 };
 
@@ -581,8 +559,8 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
   const height = y2 - y1;
 
   // 罫線をOCRに拾わせないよう、マスの端を少し内側にする
-  const padX = Math.round(width * 0.04);
-const padY = Math.round(height * 0.08);
+  const padX = Math.round(width * 0.055);
+  const padY = Math.round(height * 0.12);
   const left = Math.max(0, x1 + padX);
   const top = Math.max(0, y1 + padY);
   const cropWidth = Math.max(1, width - padX * 2);
@@ -653,14 +631,32 @@ function isTimetableCellBlank(canvas) {
   return inkRatio < 0.006;
 }
 
+// ==============================
+// OCR用の教科名を正規化
+// ==============================
+
 function normalizeOcrSubjectName(value) {
   return String(value || "")
+    // ローマ数字を先に通常の数字へ変換
+    .replace(/[Ⅰⅰ]/g, "1")
+    .replace(/[Ⅱⅱ]/g, "2")
+    .replace(/[Ⅲⅲ]/g, "3")
+    .replace(/[Ⅳⅳ]/g, "4")
+    // 全角英数字などを半角に統一
     .normalize("NFKC")
+    .replace(/[Iｉ]/g, "1")
+    .replace(/[II]/g, "2")
+    .replace(/[III]/g, "3")
+    .replace(/[IV]/g, "4")
     .replace(/[\s　]/g, "")
     .replace(/[‐‑‒–—ー]/g, "")
     .replace(/[()（）「」『』【】]/g, "")
     .toLowerCase();
 }
+
+// ==============================
+// 文字列の編集距離を計算
+// ==============================
 
 function getEditDistance(a, b) {
   const previous = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -684,33 +680,105 @@ function getEditDistance(a, b) {
   return previous[b.length];
 }
 
-// OCR文字に近い登録済み科目を候補として取得する
-// OCR文字に近い登録済み科目を候補として取得する
+// ==============================
+// 共通する文字の数を調べる
+// 順番が多少違っていても一致数を確認する
+// ==============================
+
+function getCommonCharacterCount(a, b) {
+  const characters = Array.from(a);
+  const remaining = Array.from(b);
+
+  let count = 0;
+
+  characters.forEach(character => {
+    const index = remaining.indexOf(character);
+
+    if (index !== -1) {
+      count++;
+      remaining.splice(index, 1);
+    }
+  });
+
+  return count;
+}
+
+// ==============================
+// OCR文字に近い登録済み科目を候補として取得
+// ==============================
+
 function findSubjectCandidates(ocrText) {
   const target = normalizeOcrSubjectName(ocrText);
+
   if (!target) return [];
 
   return availableSubjects
     .map(subject => {
-      // 科目名と別名を照合対象にする
       const names = [
         subject.name,
         subject.officialName,
         ...(subject.aliases || [])
       ].filter(Boolean);
 
-      // それぞれの名前との類似度を調べる
       const similarities = names.map(name => {
         const normalized = normalizeOcrSubjectName(name);
 
-        const distance = getEditDistance(target, normalized);
-        const length = Math.max(
-          target.length,
-          normalized.length,
-          1
-        );
+        if (!normalized) return 0;
 
-        return 1 - distance / length;
+        // 完全一致
+        if (target === normalized) {
+          return 1;
+        }
+
+        const targetLength = Array.from(target).length;
+        const nameLength = Array.from(normalized).length;
+
+        const shorter = targetLength <= nameLength
+          ? target
+          : normalized;
+
+        const longer = targetLength > nameLength
+          ? target
+          : normalized;
+
+        const shorterLength = Math.min(targetLength, nameLength);
+        const longerLength = Math.max(targetLength, nameLength);
+
+        // 一方がもう一方に含まれている場合
+        if (longer.includes(shorter)) {
+          const ratio = shorterLength / Math.max(1, longerLength);
+
+          if (ratio >= 0.5) {
+            return 0.85 + ratio * 0.1;
+          }
+        }
+
+        // 共通する文字の割合
+        const commonCount =
+          getCommonCharacterCount(target, normalized);
+
+        const commonRatio =
+          commonCount / Math.max(1, longerLength);
+
+        // 半分以上の文字が一致している場合は評価を上げる
+        if (commonRatio >= 0.5) {
+          const lengthDifference =
+            Math.abs(targetLength - nameLength);
+
+          const lengthPenalty =
+            lengthDifference / Math.max(1, longerLength);
+
+          return Math.min(
+            0.94,
+            0.78 + commonRatio * 0.12 - lengthPenalty * 0.05
+          );
+        }
+
+        // 通常の編集距離による比較
+        const distance = getEditDistance(target, normalized);
+        const length = Math.max(targetLength, nameLength, 1);
+
+        return Math.max(0, 1 - distance / length);
       });
 
       return {
@@ -722,11 +790,9 @@ function findSubjectCandidates(ocrText) {
     .slice(0, 3);
 }
 
+// ==============================
 // OCR結果を時間割の入力欄に反映する
 // 自信のない候補は誤登録防止のため自動入力しない
-
-// ==============================
-// OCR結果を時間割に反映する
 // ==============================
 
 function applyTimetableOcrResult() {
@@ -743,16 +809,12 @@ function applyTimetableOcrResult() {
     金: "friday"
   };
 
-  // 前回作成した候補一覧を削除
-  document.getElementById("ocrCandidatePanel")?.remove();
-
   let applied = 0;
   let unmatched = 0;
 
-  const candidateItems = [];
-
   resultText.value.split("\n").forEach(line => {
     const match = line.match(/^【([月火水木金])・([1-7])限】\s*(.*)$/);
+
     if (!match) return;
 
     const [, dayName, periodText, rawSubject] = match;
@@ -768,121 +830,27 @@ function applyTimetableOcrResult() {
       best.similarity >= 0.78 &&
       (!second || best.similarity - second.similarity >= 0.10);
 
-    const selector =
-      `.timetable-select[data-day="${dayMap[dayName]}"][data-period="${Number(periodText)}"]`;
-
-    const timetableSelect = document.querySelector(selector);
-
-    if (!timetableSelect) return;
-
-    // 十分に一致している場合だけ自動入力
-    if (confident) {
-      timetableSelect.value = String(best.subject.id);
-      applied++;
+    if (!confident) {
+      unmatched++;
       return;
     }
 
-    // 自信がない場合は候補一覧に追加
-    candidateItems.push({
-      dayName,
-      period: Number(periodText),
-      ocrText: text,
-      candidates
-    });
+    const selector =
+      `.timetable-select[data-day="${dayMap[dayName]}"][data-period="${Number(periodText)}"]`;
 
-    unmatched++;
-  });
+    const select = document.querySelector(selector);
 
-  // 候補一覧を作成
-  const panel = document.createElement("div");
-  panel.id = "ocrCandidatePanel";
-
-  const heading = document.createElement("h3");
-  heading.textContent = "確認が必要な科目";
-  panel.appendChild(heading);
-
-  const explanation = document.createElement("p");
-  explanation.textContent =
-    "OCRの読み取りに自信がない科目です。正しい科目を選択してください。";
-  panel.appendChild(explanation);
-
-  candidateItems.forEach(item => {
-    const row = document.createElement("div");
-    row.className = "ocr-candidate-row";
-
-    const label = document.createElement("label");
-
-    label.textContent =
-      `${item.dayName}曜日・${item.period}限　読み取り：${item.ocrText}`;
-
-    const select = document.createElement("select");
-    select.className = "ocr-candidate-select";
-
-    // 未設定
-    const emptyOption = document.createElement("option");
-    emptyOption.value = "";
-    emptyOption.textContent = "科目を選択してください";
-    select.appendChild(emptyOption);
-
-    // 候補を追加
-    item.candidates.forEach(candidate => {
-      const option = document.createElement("option");
-
-      option.value = String(candidate.subject.id);
-      option.textContent =
-        `${candidate.subject.name}（一致度 ${Math.round(candidate.similarity * 100)}%）`;
-
-      select.appendChild(option);
-    });
-
-    // 元の時間割入力欄を特定できるようにする
-    select.dataset.day = dayMap[item.dayName];
-    select.dataset.period = item.period;
-
-    row.appendChild(label);
-    row.appendChild(select);
-    panel.appendChild(row);
-  });
-
-  // 候補を時間割に反映するボタン
-  const candidateApplyButton = document.createElement("button");
-  candidateApplyButton.type = "button";
-  candidateApplyButton.textContent = "選択した候補を時間割に反映";
-
-  candidateApplyButton.addEventListener("click", () => {
-    let candidateApplied = 0;
-
-    panel.querySelectorAll(".ocr-candidate-select").forEach(select => {
-      if (!select.value) return;
-
-      const selector =
-        `.timetable-select[data-day="${select.dataset.day}"][data-period="${select.dataset.period}"]`;
-
-      const timetableSelect = document.querySelector(selector);
-
-      if (timetableSelect) {
-        timetableSelect.value = select.value;
-        candidateApplied++;
-      }
-    });
-
-    if (message) {
-      message.textContent =
-        `${applied + candidateApplied}マスを入力しました。時間割を確認して保存してください。`;
+    if (select) {
+      select.value = String(best.subject.id);
+      applied++;
     }
   });
 
-  panel.appendChild(candidateApplyButton);
-
-  // 読み取り結果の下に候補一覧を表示
-  resultText.insertAdjacentElement("afterend", panel);
-
   if (message) {
     message.textContent =
-      `自動入力：${applied}マス。確認が必要：${unmatched}マス。候補を選択してください。`;
+      `自動入力：${applied}マス。確認が必要：${unmatched}マス。入力結果を確認してから保存してください。`;
   }
 }
-
 
 // ==============================
 // 写真を読み取り、全35マスの結果を表示する
