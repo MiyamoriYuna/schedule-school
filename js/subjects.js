@@ -8,6 +8,63 @@ let editingSubjectId = null;
 let allSubjects = [];
 
 // ========================================
+// 並び替え用CSS
+// ========================================
+
+function addSubjectReorderStyles() {
+  if (document.getElementById("subjectReorderStyles")) {
+    return;
+  }
+
+  const style = document.createElement("style");
+  style.id = "subjectReorderStyles";
+
+  style.textContent = `
+    .subject-option {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .subject-information {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .subject-drag-handle {
+      border: none;
+      background: transparent;
+      color: #888;
+      font-size: 24px;
+      cursor: grab;
+      padding: 8px;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .subject-drag-handle:active {
+      cursor: grabbing;
+    }
+
+    .subject-option.dragging {
+      opacity: 0.4;
+    }
+
+    .subject-option.drag-over {
+      border-top: 3px solid #e85d75;
+    }
+
+    .subject-reorder-message {
+      color: #666;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+  `;
+
+  document.head.appendChild(style);
+}
+
+// ========================================
 // ページ読み込み
 // ========================================
 
@@ -21,6 +78,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     currentGrade = user.grade;
+
+    addSubjectReorderStyles();
 
     document.getElementById("gradeTitle").textContent =
       `${currentGrade}の教科・科目`;
@@ -59,6 +118,15 @@ async function loadSubjects() {
   allSubjects = subjects.filter(subject =>
     subject.grade === currentGrade
   );
+
+  // 並び順がない既存データは、現在の順番を使う
+  allSubjects.forEach((subject, index) => {
+    if (typeof subject.order !== "number") {
+      subject.order = index;
+    }
+  });
+
+  allSubjects.sort((a, b) => a.order - b.order);
 
   updateCategoryFilter();
   displaySubjects();
@@ -101,6 +169,7 @@ function updateCategoryFilter() {
 
 function displaySubjects() {
   const container = document.getElementById("subjectContainer");
+
   const keyword = document.getElementById("subjectSearch")
     .value.trim().toLowerCase();
 
@@ -135,6 +204,17 @@ function displaySubjects() {
     groups.get(subject.category).push(subject);
   });
 
+  // 検索中は並び替えを一時停止
+  const canReorder = keyword === "";
+
+  if (canReorder) {
+    const hint = document.createElement("p");
+    hint.className = "subject-reorder-message";
+    hint.textContent =
+      "右端の三本線をドラッグすると、同じカテゴリ内で順番を変更できます。";
+    container.appendChild(hint);
+  }
+
   groups.forEach((subjects, category) => {
     const card = document.createElement("section");
     card.className = "card subject-card";
@@ -146,6 +226,8 @@ function displaySubjects() {
     subjects.forEach(subject => {
       const item = document.createElement("div");
       item.className = "subject-option";
+      item.dataset.subjectId = subject.id;
+      item.dataset.category = subject.category;
 
       const information = document.createElement("div");
       information.className = "subject-information";
@@ -164,24 +246,103 @@ function displaySubjects() {
       const buttons = document.createElement("div");
       buttons.className = "subject-action-buttons";
 
+      // 編集ボタン
       const editButton = document.createElement("button");
       editButton.type = "button";
       editButton.textContent = "編集";
       editButton.className = "subject-edit-button";
+
       editButton.addEventListener("click", () => {
         startSubjectEdit(subject);
       });
 
+      // 削除ボタン
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.textContent = "削除";
       deleteButton.className = "subject-delete-button";
+
       deleteButton.addEventListener("click", () => {
         removeSubject(subject);
       });
 
       buttons.append(editButton, deleteButton);
-      item.append(information, buttons);
+
+      // ドラッグ用の三本線
+      const handle = document.createElement("button");
+      handle.type = "button";
+      handle.className = "subject-drag-handle";
+      handle.textContent = "☰";
+      handle.title = "ドラッグして並び替え";
+      handle.setAttribute(
+        "aria-label",
+        `${subject.name}を並び替え`
+      );
+
+      if (canReorder) {
+        item.draggable = true;
+
+        item.addEventListener("dragstart", event => {
+          item.classList.add("dragging");
+
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", subject.id);
+        });
+
+        item.addEventListener("dragend", () => {
+          item.classList.remove("dragging");
+
+          container.querySelectorAll(".drag-over").forEach(element => {
+            element.classList.remove("drag-over");
+          });
+        });
+
+        item.addEventListener("dragover", event => {
+          event.preventDefault();
+
+          const draggingItem =
+            container.querySelector(".dragging");
+
+          if (!draggingItem || draggingItem === item) {
+            return;
+          }
+
+          // カテゴリをまたぐ移動は禁止
+          if (
+            draggingItem.dataset.category !==
+            item.dataset.category
+          ) {
+            return;
+          }
+
+          item.classList.add("drag-over");
+        });
+
+        item.addEventListener("dragleave", () => {
+          item.classList.remove("drag-over");
+        });
+
+        item.addEventListener("drop", async event => {
+          event.preventDefault();
+          item.classList.remove("drag-over");
+
+          const draggedId =
+            event.dataTransfer.getData("text/plain");
+
+          if (!draggedId || draggedId === subject.id) {
+            return;
+          }
+
+          await moveSubject(draggedId, subject.id);
+        });
+
+      } else {
+        handle.disabled = true;
+        handle.style.opacity = "0.3";
+        item.draggable = false;
+      }
+
+      item.append(information, buttons, handle);
       card.appendChild(item);
     });
 
@@ -193,11 +354,107 @@ function displaySubjects() {
 
   if (filteredSubjects.length === 0) {
     const message = document.createElement("p");
+
     message.textContent = allSubjects.length === 0
       ? "教科・科目はまだ登録されていません。"
       : "該当する教科・科目はありません。";
 
     container.appendChild(message);
+  }
+}
+
+// ========================================
+// 教科の並び替え
+// ========================================
+
+async function moveSubject(draggedId, targetId) {
+  const draggedIndex = allSubjects.findIndex(
+    subject => subject.id === draggedId
+  );
+
+  const targetIndex = allSubjects.findIndex(
+    subject => subject.id === targetId
+  );
+
+  if (draggedIndex === -1 || targetIndex === -1) {
+    return;
+  }
+
+  const draggedSubject = allSubjects[draggedIndex];
+  const targetSubject = allSubjects[targetIndex];
+
+  // カテゴリをまたぐ移動は禁止
+  if (draggedSubject.category !== targetSubject.category) {
+    return;
+  }
+
+  // 同じカテゴリの教科だけを取り出す
+  const categorySubjects = allSubjects.filter(
+    subject => subject.category === draggedSubject.category
+  );
+
+  const categoryDraggedIndex = categorySubjects.findIndex(
+    subject => subject.id === draggedId
+  );
+
+  const categoryTargetIndex = categorySubjects.findIndex(
+    subject => subject.id === targetId
+  );
+
+  // 配列から移動する教科を取り除く
+  const movedSubject = categorySubjects.splice(
+    categoryDraggedIndex,
+    1
+  )[0];
+
+  // 移動先に挿入する
+  categorySubjects.splice(
+    categoryTargetIndex,
+    0,
+    movedSubject
+  );
+
+  // 元の一覧のカテゴリ内の位置に新しい順番を反映
+  let categoryPosition = 0;
+
+  allSubjects = allSubjects.map(subject => {
+    if (subject.category === draggedSubject.category) {
+      return categorySubjects[categoryPosition++];
+    }
+
+    return subject;
+  });
+
+  // 現在の学年の順番を更新
+  allSubjects.forEach((subject, index) => {
+    subject.order = index;
+  });
+
+  try {
+    // 全学年の教科データを取得
+    const allDatabaseSubjects = await getSubjects();
+
+    // 現在の学年のデータだけ新しい順番に差し替える
+    const updatedSubjects = allDatabaseSubjects.map(subject => {
+      const updatedSubject = allSubjects.find(
+        item => item.id === subject.id
+      );
+
+      return updatedSubject || subject;
+    });
+
+    // 全学年分をまとめて保存
+    await saveSubjects(updatedSubjects);
+
+    displaySubjects();
+
+  } catch (error) {
+    console.error("教科の並び替えに失敗しました:", error);
+
+    alert("並び順を保存できませんでした。");
+
+    // 保存に失敗した場合は元のデータを読み直す
+    await loadSubjects();
   }
 }
 
@@ -240,7 +497,8 @@ async function saveSubjectFromForm() {
   const data = getSubjectFormData();
 
   if (!data.category || !data.name) {
-    message.textContent = "教科分類と表示名を入力してください。";
+    message.textContent =
+      "教科分類と表示名を入力してください。";
     return;
   }
 
@@ -262,13 +520,14 @@ async function saveSubjectFromForm() {
     let subject;
 
     if (editingSubjectId) {
-      // 編集：既存IDを維持する
+      // 編集：既存IDと並び順を維持する
       const oldSubject = allSubjects.find(
         item => item.id === editingSubjectId
       );
 
       if (!oldSubject) {
-        message.textContent = "編集対象の教科が見つかりません。";
+        message.textContent =
+          "編集対象の教科が見つかりません。";
         return;
       }
 
@@ -281,7 +540,7 @@ async function saveSubjectFromForm() {
       };
 
     } else {
-      // 新規登録：新しいIDを発行する
+      // 新規登録
       subject = {
         id: createSubjectId(),
         grade: currentGrade,
@@ -289,7 +548,8 @@ async function saveSubjectFromForm() {
         name: data.name,
         officialName: data.officialName,
         aliases: data.aliases,
-        custom: true
+        custom: true,
+        order: allSubjects.length
       };
     }
 
@@ -391,13 +651,14 @@ async function removeSubject(subject) {
     "時間割や持ち物設定で使用中の場合は削除できません。"
   );
 
-  if (!confirmed) return;
+  if (!confirmed) {
+    return;
+  }
 
   const message =
     document.getElementById("customSubjectMessage");
 
   try {
-    // 使用中かどうか確認し、安全に削除
     await deleteSubjectIfUnused(subject.id);
 
     message.textContent =
