@@ -92,7 +92,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     // 教科一覧を取得
-    availableSubjects = await getSubjects();
+    availableSubjects = (await getSubjects())
+  .filter(subject => subject.grade === currentGrade);
 
     // 時間割の表を作成
     createTimetable();
