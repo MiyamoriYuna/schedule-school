@@ -513,7 +513,7 @@ async function getTesseractWorker(statusElement) {
   if (!timetableOcrWorkerPromise) {
     timetableOcrWorkerPromise = (async () => {
       await loadTesseract();
-      const worker = await Tesseract.createWorker("jpn", 1, {
+      const worker = await Tesseract.createWorker("jpn+eng", 1, {
         logger: (message) => {
           if (!statusElement) return;
           if (message.status === "loading language traineddata") {
