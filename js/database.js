@@ -248,40 +248,44 @@ async function saveSubjects(subjects) {
 }
 
 
-async function getSubjects() {
 
+async function getSubjects() {
   const db = await openDatabase();
 
   return new Promise((resolve, reject) => {
+    const transaction = db.transaction(
+      SUBJECT_STORE,
+      "readonly"
+    );
 
-    const transaction =
-      db.transaction(SUBJECT_STORE, "readonly");
-
-    const store =
-      transaction.objectStore(SUBJECT_STORE);
-
-    const request =
-      store.getAll();
+    const store = transaction.objectStore(SUBJECT_STORE);
+    const request = store.getAll();
 
     request.onsuccess = () => {
-
       db.close();
 
-      resolve(request.result);
+      const subjects = request.result;
 
+      // 並び順が設定されていない教科は、
+      // 既存の取得順を維持する
+      subjects.forEach((subject, index) => {
+        if (typeof subject.order !== "number") {
+          subject.order = index;
+        }
+      });
+
+      subjects.sort((a, b) => a.order - b.order);
+
+      resolve(subjects);
     };
 
     request.onerror = () => {
-
       db.close();
-
       reject(request.error);
-
     };
-
   });
-
 }
+
 
 
 // ========================================
