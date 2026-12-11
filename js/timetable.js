@@ -685,16 +685,38 @@ function getEditDistance(a, b) {
 }
 
 // OCR文字に近い登録済み科目を候補として取得する
+// OCR文字に近い登録済み科目を候補として取得する
 function findSubjectCandidates(ocrText) {
   const target = normalizeOcrSubjectName(ocrText);
   if (!target) return [];
 
   return availableSubjects
     .map(subject => {
-      const name = normalizeOcrSubjectName(subject.name);
-      const distance = getEditDistance(target, name);
-      const length = Math.max(target.length, name.length, 1);
-      return { subject, similarity: 1 - distance / length };
+      // 科目名と別名を照合対象にする
+      const names = [
+        subject.name,
+        subject.officialName,
+        ...(subject.aliases || [])
+      ].filter(Boolean);
+
+      // それぞれの名前との類似度を調べる
+      const similarities = names.map(name => {
+        const normalized = normalizeOcrSubjectName(name);
+
+        const distance = getEditDistance(target, normalized);
+        const length = Math.max(
+          target.length,
+          normalized.length,
+          1
+        );
+
+        return 1 - distance / length;
+      });
+
+      return {
+        subject,
+        similarity: Math.max(0, ...similarities)
+      };
     })
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, 3);
