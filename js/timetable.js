@@ -581,8 +581,8 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
   const height = y2 - y1;
 
   // 罫線をOCRに拾わせないよう、マスの端を少し内側にする
-  const padX = Math.round(width * 0.055);
-  const padY = Math.round(height * 0.12);
+  const padX = Math.round(width * 0.04);
+const padY = Math.round(height * 0.08);
   const left = Math.max(0, x1 + padX);
   const top = Math.max(0, y1 + padY);
   const cropWidth = Math.max(1, width - padX * 2);
