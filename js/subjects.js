@@ -31,6 +31,18 @@ function addSubjectReorderStyles() {
       min-width: 0;
     }
 
+    .subject-category-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .subject-category-heading h2 {
+      flex: 1;
+      min-width: 0;
+    }
+
     .subject-drag-handle {
       border: none;
       background: transparent;
@@ -46,12 +58,22 @@ function addSubjectReorderStyles() {
       cursor: grabbing;
     }
 
-    .subject-option.dragging {
+    .subject-drag-handle:disabled {
+      cursor: not-allowed;
+    }
+
+    .subject-option.dragging,
+    .subject-card.dragging {
       opacity: 0.4;
     }
 
     .subject-option.drag-over {
       border-top: 3px solid #e85d75;
+    }
+
+    .subject-card.drag-over {
+      outline: 3px solid #e85d75;
+      outline-offset: 3px;
     }
 
     .subject-reorder-message {
@@ -119,14 +141,63 @@ async function loadSubjects() {
     subject.grade === currentGrade
   );
 
-  // 並び順がない既存データは、現在の順番を使う
-  allSubjects.forEach((subject, index) => {
-    if (typeof subject.order !== "number") {
-      subject.order = index;
+  // ------------------------------
+  // 既存データのカテゴリ順を補完
+  // ------------------------------
+
+  const categoryOrders = new Map();
+
+  allSubjects.forEach(subject => {
+    if (!categoryOrders.has(subject.category)) {
+      categoryOrders.set(
+        subject.category,
+        categoryOrders.size
+      );
+    }
+
+    if (typeof subject.categoryOrder !== "number") {
+      subject.categoryOrder =
+        categoryOrders.get(subject.category);
     }
   });
 
-  allSubjects.sort((a, b) => a.order - b.order);
+  // ------------------------------
+  // 既存データの科目順を補完
+  // ------------------------------
+
+  const subjectOrders = new Map();
+
+  allSubjects.forEach(subject => {
+    const category = subject.category;
+
+    if (!subjectOrders.has(category)) {
+      subjectOrders.set(category, 0);
+    }
+
+    if (typeof subject.order !== "number") {
+      subject.order = subjectOrders.get(category);
+    }
+
+    subjectOrders.set(
+      category,
+      Math.max(
+        subjectOrders.get(category),
+        subject.order + 1
+      )
+    );
+  });
+
+  // ------------------------------
+  // 並び順でソート
+  // ------------------------------
+
+  allSubjects.sort((a, b) => {
+    if (a.categoryOrder !== b.categoryOrder) {
+      return a.categoryOrder - b.categoryOrder;
+    }
+
+    return a.order - b.order;
+  });
 
   updateCategoryFilter();
   displaySubjects();
@@ -142,7 +213,7 @@ function updateCategoryFilter() {
 
   const categories = [
     ...new Set(allSubjects.map(subject => subject.category))
-  ].sort();
+  ];
 
   select.innerHTML = "";
 
@@ -178,6 +249,10 @@ function displaySubjects() {
 
   container.innerHTML = "";
 
+  // ------------------------------
+  // 検索・絞り込み
+  // ------------------------------
+
   const filteredSubjects = allSubjects.filter(subject => {
     const categoryMatches =
       selectedCategory === "all" ||
@@ -193,7 +268,10 @@ function displaySubjects() {
     return categoryMatches && searchableText.includes(keyword);
   });
 
-  // カテゴリごとに分類
+  // ------------------------------
+  // カテゴリごとにまとめる
+  // ------------------------------
+
   const groups = new Map();
 
   filteredSubjects.forEach(subject => {
@@ -204,30 +282,63 @@ function displaySubjects() {
     groups.get(subject.category).push(subject);
   });
 
-  // 検索中は並び替えを一時停止
+  // 検索中は並び替えを無効にする
   const canReorder = keyword === "";
 
   if (canReorder) {
     const hint = document.createElement("p");
     hint.className = "subject-reorder-message";
     hint.textContent =
-      "右端の三本線をドラッグすると、同じカテゴリ内で順番を変更できます。";
+      "三本線をドラッグすると、カテゴリや科目の順番を変更できます。";
     container.appendChild(hint);
   }
+
+  // ========================================
+  // カテゴリごとの表示
+  // ========================================
 
   groups.forEach((subjects, category) => {
     const card = document.createElement("section");
     card.className = "card subject-card";
+    card.dataset.category = category;
 
-    const heading = document.createElement("h2");
-    heading.textContent = category;
+    // ------------------------------
+    // カテゴリ見出し
+    // ------------------------------
+
+    const heading = document.createElement("div");
+    heading.className = "subject-category-heading";
+
+    const title = document.createElement("h2");
+    title.textContent = category;
+
+    const categoryHandle = document.createElement("button");
+    categoryHandle.type = "button";
+    categoryHandle.className =
+      "subject-drag-handle category-drag-handle";
+    categoryHandle.textContent = "☰";
+    categoryHandle.title = "ドラッグしてカテゴリを並び替え";
+    categoryHandle.setAttribute(
+      "aria-label",
+      `${category}を並び替え`
+    );
+
+    heading.append(title, categoryHandle);
     card.appendChild(heading);
+
+    // ========================================
+    // 科目ごとの表示
+    // ========================================
 
     subjects.forEach(subject => {
       const item = document.createElement("div");
       item.className = "subject-option";
       item.dataset.subjectId = subject.id;
       item.dataset.category = subject.category;
+
+      // ------------------------------
+      // 科目名・別名
+      // ------------------------------
 
       const information = document.createElement("div");
       information.className = "subject-information";
@@ -243,10 +354,13 @@ function displaySubjects() {
         information.appendChild(aliases);
       }
 
+      // ------------------------------
+      // 編集・削除ボタン
+      // ------------------------------
+
       const buttons = document.createElement("div");
       buttons.className = "subject-action-buttons";
 
-      // 編集ボタン
       const editButton = document.createElement("button");
       editButton.type = "button";
       editButton.textContent = "編集";
@@ -256,7 +370,6 @@ function displaySubjects() {
         startSubjectEdit(subject);
       });
 
-      // 削除ボタン
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.textContent = "削除";
@@ -268,46 +381,62 @@ function displaySubjects() {
 
       buttons.append(editButton, deleteButton);
 
-      // ドラッグ用の三本線
+      // ------------------------------
+      // 科目のドラッグハンドル
+      // ------------------------------
+
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "subject-drag-handle";
       handle.textContent = "☰";
-      handle.title = "ドラッグして並び替え";
+      handle.title = "ドラッグして科目を並び替え";
       handle.setAttribute(
         "aria-label",
         `${subject.name}を並び替え`
       );
 
       if (canReorder) {
-        item.draggable = true;
+        // 三本線からのみドラッグ開始
+        handle.draggable = true;
 
-        item.addEventListener("dragstart", event => {
+        handle.addEventListener("dragstart", event => {
+          event.stopPropagation();
+
           item.classList.add("dragging");
 
           event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("text/plain", subject.id);
+          event.dataTransfer.setData(
+            "application/x-subject",
+            subject.id
+          );
         });
 
-        item.addEventListener("dragend", () => {
+        handle.addEventListener("dragend", () => {
           item.classList.remove("dragging");
 
-          container.querySelectorAll(".drag-over").forEach(element => {
-            element.classList.remove("drag-over");
-          });
+          container.querySelectorAll(".drag-over")
+            .forEach(element => {
+              element.classList.remove("drag-over");
+            });
         });
 
+        // 科目の移動先
         item.addEventListener("dragover", event => {
-          event.preventDefault();
-
-          const draggingItem =
-            container.querySelector(".dragging");
-
-          if (!draggingItem || draggingItem === item) {
+          if (
+            !event.dataTransfer.types.includes(
+              "application/x-subject"
+            )
+          ) {
             return;
           }
 
-          // カテゴリをまたぐ移動は禁止
+          event.preventDefault();
+
+          const draggingItem =
+            container.querySelector(".subject-option.dragging");
+
+          if (!draggingItem || draggingItem === item) return;
+
           if (
             draggingItem.dataset.category !==
             item.dataset.category
@@ -318,36 +447,138 @@ function displaySubjects() {
           item.classList.add("drag-over");
         });
 
-        item.addEventListener("dragleave", () => {
-          item.classList.remove("drag-over");
+        item.addEventListener("dragleave", event => {
+          if (!item.contains(event.relatedTarget)) {
+            item.classList.remove("drag-over");
+          }
         });
 
         item.addEventListener("drop", async event => {
+          // 科目のドラッグでなければ何もしない
+          if (
+            !event.dataTransfer.types.includes(
+              "application/x-subject"
+            )
+          ) {
+            return;
+          }
+
           event.preventDefault();
+          event.stopPropagation();
+
           item.classList.remove("drag-over");
 
           const draggedId =
-            event.dataTransfer.getData("text/plain");
+            event.dataTransfer.getData("application/x-subject");
 
-          if (!draggedId || draggedId === subject.id) {
-            return;
-          }
+          if (!draggedId || draggedId === subject.id) return;
 
           await moveSubject(draggedId, subject.id);
         });
 
+        // 科目の行自体からはドラッグできない
+        item.draggable = false;
+
       } else {
         handle.disabled = true;
         handle.style.opacity = "0.3";
-        item.draggable = false;
       }
 
       item.append(information, buttons, handle);
       card.appendChild(item);
     });
 
+    // ========================================
+    // カテゴリのドラッグ設定
+    // ========================================
+
+    if (canReorder) {
+      // 三本線からのみドラッグ開始
+      categoryHandle.draggable = true;
+
+      categoryHandle.addEventListener("dragstart", event => {
+        event.stopPropagation();
+
+        card.classList.add("dragging");
+
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(
+          "application/x-category",
+          category
+        );
+      });
+
+      categoryHandle.addEventListener("dragend", () => {
+        card.classList.remove("dragging");
+
+        container.querySelectorAll(".drag-over")
+          .forEach(element => {
+            element.classList.remove("drag-over");
+          });
+      });
+
+      // カテゴリの移動先
+      card.addEventListener("dragover", event => {
+        if (
+          !event.dataTransfer.types.includes(
+            "application/x-category"
+          )
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+
+        const draggingCard =
+          container.querySelector(".subject-card.dragging");
+
+        if (!draggingCard || draggingCard === card) return;
+
+        card.classList.add("drag-over");
+      });
+
+      card.addEventListener("dragleave", event => {
+        if (!card.contains(event.relatedTarget)) {
+          card.classList.remove("drag-over");
+        }
+      });
+
+      card.addEventListener("drop", async event => {
+        // カテゴリのドラッグでなければ何もしない
+        if (
+          !event.dataTransfer.types.includes(
+            "application/x-category"
+          )
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        card.classList.remove("drag-over");
+
+        const draggedCategory =
+          event.dataTransfer.getData("application/x-category");
+
+        if (!draggedCategory || draggedCategory === category) {
+          return;
+        }
+
+        await moveCategory(draggedCategory, category);
+      });
+
+    } else {
+      categoryHandle.disabled = true;
+      categoryHandle.style.opacity = "0.3";
+    }
+
     container.appendChild(card);
   });
+
+  // ------------------------------
+  // 表示件数
+  // ------------------------------
 
   document.getElementById("subjectResultCount").textContent =
     `表示中：${filteredSubjects.length}科目`;
@@ -364,96 +595,118 @@ function displaySubjects() {
 }
 
 // ========================================
-// 教科の並び替え
+// 並び順をデータベースに保存
+// ========================================
+
+async function saveCurrentGradeOrder() {
+  // 全学年の科目を取得
+  const allDatabaseSubjects = await getSubjects();
+
+  // 現在の学年だけ並び順を更新する
+  const updatedSubjects = allDatabaseSubjects.map(subject => {
+    const updatedSubject = allSubjects.find(
+      item => item.id === subject.id
+    );
+
+    return updatedSubject || subject;
+  });
+
+  // 他学年のデータも含めて保存
+  await saveSubjects(updatedSubjects);
+}
+
+// ========================================
+// 科目の並び替え
 // ========================================
 
 async function moveSubject(draggedId, targetId) {
-  const draggedIndex = allSubjects.findIndex(
+  const draggedSubject = allSubjects.find(
     subject => subject.id === draggedId
   );
 
-  const targetIndex = allSubjects.findIndex(
+  const targetSubject = allSubjects.find(
     subject => subject.id === targetId
   );
 
-  if (draggedIndex === -1 || targetIndex === -1) {
+  if (
+    !draggedSubject ||
+    !targetSubject ||
+    draggedSubject.category !== targetSubject.category
+  ) {
     return;
   }
 
-  const draggedSubject = allSubjects[draggedIndex];
-  const targetSubject = allSubjects[targetIndex];
+  // 同じカテゴリの科目だけを取り出す
+  const categorySubjects = allSubjects
+    .filter(subject =>
+      subject.category === draggedSubject.category
+    )
+    .sort((a, b) => a.order - b.order);
 
-  // カテゴリをまたぐ移動は禁止
-  if (draggedSubject.category !== targetSubject.category) {
-    return;
-  }
-
-  // 同じカテゴリの教科だけを取り出す
-  const categorySubjects = allSubjects.filter(
-    subject => subject.category === draggedSubject.category
-  );
-
-  const categoryDraggedIndex = categorySubjects.findIndex(
+  const fromIndex = categorySubjects.findIndex(
     subject => subject.id === draggedId
   );
 
-  const categoryTargetIndex = categorySubjects.findIndex(
+  const toIndex = categorySubjects.findIndex(
     subject => subject.id === targetId
   );
 
-  // 配列から移動する教科を取り除く
-  const movedSubject = categorySubjects.splice(
-    categoryDraggedIndex,
-    1
-  )[0];
+  if (fromIndex === -1 || toIndex === -1) return;
 
-  // 移動先に挿入する
-  categorySubjects.splice(
-    categoryTargetIndex,
-    0,
-    movedSubject
-  );
+  // 配列内で移動
+  const [movedSubject] = categorySubjects.splice(fromIndex, 1);
+  categorySubjects.splice(toIndex, 0, movedSubject);
 
-  // 元の一覧のカテゴリ内の位置に新しい順番を反映
-  let categoryPosition = 0;
-
-  allSubjects = allSubjects.map(subject => {
-    if (subject.category === draggedSubject.category) {
-      return categorySubjects[categoryPosition++];
-    }
-
-    return subject;
-  });
-
-  // 現在の学年の順番を更新
-  allSubjects.forEach((subject, index) => {
+  // 新しい順番を設定
+  categorySubjects.forEach((subject, index) => {
     subject.order = index;
   });
 
   try {
-    // 全学年の教科データを取得
-    const allDatabaseSubjects = await getSubjects();
-
-    // 現在の学年のデータだけ新しい順番に差し替える
-    const updatedSubjects = allDatabaseSubjects.map(subject => {
-      const updatedSubject = allSubjects.find(
-        item => item.id === subject.id
-      );
-
-      return updatedSubject || subject;
-    });
-
-    // 全学年分をまとめて保存
-    await saveSubjects(updatedSubjects);
-
-    displaySubjects();
+    await saveCurrentGradeOrder();
+    await loadSubjects();
 
   } catch (error) {
-    console.error("教科の並び替えに失敗しました:", error);
-
+    console.error("科目の並び替えに失敗しました:", error);
     alert("並び順を保存できませんでした。");
+    await loadSubjects();
+  }
+}
 
-    // 保存に失敗した場合は元のデータを読み直す
+// ========================================
+// カテゴリの並び替え
+// ========================================
+
+async function moveCategory(draggedCategory, targetCategory) {
+  const categories = [
+    ...new Set(allSubjects.map(subject => subject.category))
+  ];
+
+  const fromIndex = categories.indexOf(draggedCategory);
+  const toIndex = categories.indexOf(targetCategory);
+
+  if (fromIndex === -1 || toIndex === -1) return;
+
+  // カテゴリを移動
+  const [movedCategory] = categories.splice(fromIndex, 1);
+  categories.splice(toIndex, 0, movedCategory);
+
+  // 新しいカテゴリ順を設定
+  categories.forEach((category, index) => {
+    allSubjects
+      .filter(subject => subject.category === category)
+      .forEach(subject => {
+        subject.categoryOrder = index;
+      });
+  });
+
+  try {
+    await saveCurrentGradeOrder();
+    await loadSubjects();
+
+  } catch (error) {
+    console.error("カテゴリの並び替えに失敗しました:", error);
+    alert("カテゴリの並び順を保存できませんでした。");
     await loadSubjects();
   }
 }
@@ -520,7 +773,10 @@ async function saveSubjectFromForm() {
     let subject;
 
     if (editingSubjectId) {
-      // 編集：既存IDと並び順を維持する
+      // ------------------------------
+      // 編集
+      // ------------------------------
+
       const oldSubject = allSubjects.find(
         item => item.id === editingSubjectId
       );
@@ -531,25 +787,89 @@ async function saveSubjectFromForm() {
         return;
       }
 
+      const categoryChanged =
+        oldSubject.category !== data.category;
+
+      let categoryOrder = oldSubject.categoryOrder;
+      let order = oldSubject.order;
+
+      if (categoryChanged) {
+        // 変更先カテゴリがすでにあるか確認
+        const destinationSubjects = allSubjects.filter(
+          item => item.category === data.category
+        );
+
+        if (destinationSubjects.length > 0) {
+          // 既存カテゴリの末尾に追加
+          categoryOrder =
+            destinationSubjects[0].categoryOrder;
+
+          order = Math.max(
+            ...destinationSubjects.map(item => item.order)
+          ) + 1;
+
+        } else {
+          // 新しいカテゴリなら最後に追加
+          categoryOrder = Math.max(
+            -1,
+            ...allSubjects.map(item => item.categoryOrder)
+          ) + 1;
+
+          order = 0;
+        }
+      }
+
       subject = {
         ...oldSubject,
         category: data.category,
+        categoryOrder,
+        order,
         name: data.name,
         officialName: data.officialName,
         aliases: data.aliases
       };
 
     } else {
+      // ------------------------------
       // 新規登録
+      // ------------------------------
+
+      const destinationSubjects = allSubjects.filter(
+        item => item.category === data.category
+      );
+
+      let categoryOrder;
+      let order;
+
+      if (destinationSubjects.length > 0) {
+        // 既存カテゴリの末尾
+        categoryOrder =
+          destinationSubjects[0].categoryOrder;
+
+        order = Math.max(
+          ...destinationSubjects.map(item => item.order)
+        ) + 1;
+
+      } else {
+        // 新しいカテゴリは最後
+        categoryOrder = Math.max(
+          -1,
+          ...allSubjects.map(item => item.categoryOrder)
+        ) + 1;
+
+        order = 0;
+      }
+
       subject = {
         id: createSubjectId(),
         grade: currentGrade,
         category: data.category,
+        categoryOrder,
         name: data.name,
         officialName: data.officialName,
         aliases: data.aliases,
         custom: true,
-        order: allSubjects.length
+        order
       };
     }
 
