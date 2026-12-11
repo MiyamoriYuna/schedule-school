@@ -724,9 +724,15 @@ function findSubjectCandidates(ocrText) {
 
 // OCR結果を時間割の入力欄に反映する
 // 自信のない候補は誤登録防止のため自動入力しない
+
+// ==============================
+// OCR結果を時間割に反映する
+// ==============================
+
 function applyTimetableOcrResult() {
   const resultText = document.getElementById("timetableOcrText");
   const message = document.getElementById("timetableOcrApplyMessage");
+
   if (!resultText) return;
 
   const dayMap = {
@@ -737,8 +743,13 @@ function applyTimetableOcrResult() {
     金: "friday"
   };
 
+  // 前回作成した候補一覧を削除
+  document.getElementById("ocrCandidatePanel")?.remove();
+
   let applied = 0;
   let unmatched = 0;
+
+  const candidateItems = [];
 
   resultText.value.split("\n").forEach(line => {
     const match = line.match(/^【([月火水木金])・([1-7])限】\s*(.*)$/);
@@ -757,27 +768,121 @@ function applyTimetableOcrResult() {
       best.similarity >= 0.78 &&
       (!second || best.similarity - second.similarity >= 0.10);
 
-    if (!confident) {
-      unmatched++;
-      return;
-    }
-
     const selector =
       `.timetable-select[data-day="${dayMap[dayName]}"][data-period="${Number(periodText)}"]`;
 
-    const select = document.querySelector(selector);
+    const timetableSelect = document.querySelector(selector);
 
-    if (select) {
-      select.value = String(best.subject.id);
+    if (!timetableSelect) return;
+
+    // 十分に一致している場合だけ自動入力
+    if (confident) {
+      timetableSelect.value = String(best.subject.id);
       applied++;
+      return;
+    }
+
+    // 自信がない場合は候補一覧に追加
+    candidateItems.push({
+      dayName,
+      period: Number(periodText),
+      ocrText: text,
+      candidates
+    });
+
+    unmatched++;
+  });
+
+  // 候補一覧を作成
+  const panel = document.createElement("div");
+  panel.id = "ocrCandidatePanel";
+
+  const heading = document.createElement("h3");
+  heading.textContent = "確認が必要な科目";
+  panel.appendChild(heading);
+
+  const explanation = document.createElement("p");
+  explanation.textContent =
+    "OCRの読み取りに自信がない科目です。正しい科目を選択してください。";
+  panel.appendChild(explanation);
+
+  candidateItems.forEach(item => {
+    const row = document.createElement("div");
+    row.className = "ocr-candidate-row";
+
+    const label = document.createElement("label");
+
+    label.textContent =
+      `${item.dayName}曜日・${item.period}限　読み取り：${item.ocrText}`;
+
+    const select = document.createElement("select");
+    select.className = "ocr-candidate-select";
+
+    // 未設定
+    const emptyOption = document.createElement("option");
+    emptyOption.value = "";
+    emptyOption.textContent = "科目を選択してください";
+    select.appendChild(emptyOption);
+
+    // 候補を追加
+    item.candidates.forEach(candidate => {
+      const option = document.createElement("option");
+
+      option.value = String(candidate.subject.id);
+      option.textContent =
+        `${candidate.subject.name}（一致度 ${Math.round(candidate.similarity * 100)}%）`;
+
+      select.appendChild(option);
+    });
+
+    // 元の時間割入力欄を特定できるようにする
+    select.dataset.day = dayMap[item.dayName];
+    select.dataset.period = item.period;
+
+    row.appendChild(label);
+    row.appendChild(select);
+    panel.appendChild(row);
+  });
+
+  // 候補を時間割に反映するボタン
+  const candidateApplyButton = document.createElement("button");
+  candidateApplyButton.type = "button";
+  candidateApplyButton.textContent = "選択した候補を時間割に反映";
+
+  candidateApplyButton.addEventListener("click", () => {
+    let candidateApplied = 0;
+
+    panel.querySelectorAll(".ocr-candidate-select").forEach(select => {
+      if (!select.value) return;
+
+      const selector =
+        `.timetable-select[data-day="${select.dataset.day}"][data-period="${select.dataset.period}"]`;
+
+      const timetableSelect = document.querySelector(selector);
+
+      if (timetableSelect) {
+        timetableSelect.value = select.value;
+        candidateApplied++;
+      }
+    });
+
+    if (message) {
+      message.textContent =
+        `${applied + candidateApplied}マスを入力しました。時間割を確認して保存してください。`;
     }
   });
 
+  panel.appendChild(candidateApplyButton);
+
+  // 読み取り結果の下に候補一覧を表示
+  resultText.insertAdjacentElement("afterend", panel);
+
   if (message) {
     message.textContent =
-      `自動入力：${applied}マス。確認が必要：${unmatched}マス。入力結果を確認してから保存してください。`;
+      `自動入力：${applied}マス。確認が必要：${unmatched}マス。候補を選択してください。`;
   }
 }
+
 
 // ==============================
 // 写真を読み取り、全35マスの結果を表示する
