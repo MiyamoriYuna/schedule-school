@@ -216,19 +216,14 @@ function createTimetable() {
   const table = document.createElement("table");
   table.className = "timetable-setting";
 
-  // ------------------------------
   // ヘッダー
-  // ------------------------------
-
   const thead = document.createElement("thead");
   const headerRow = document.createElement("tr");
 
-  // 左上の空欄
   const emptyHeader = document.createElement("th");
   emptyHeader.textContent = "";
   headerRow.appendChild(emptyHeader);
 
-  // 曜日
   days.forEach(day => {
     const th = document.createElement("th");
     th.textContent = `${day.name}曜日`;
@@ -238,22 +233,17 @@ function createTimetable() {
   thead.appendChild(headerRow);
   table.appendChild(thead);
 
-  // ------------------------------
   // 時間割の入力欄
-  // ------------------------------
-
   const tbody = document.createElement("tbody");
   const periodCount = getPeriodCount();
 
   for (let period = 1; period <= periodCount; period++) {
     const row = document.createElement("tr");
 
-    // 時限
     const periodCell = document.createElement("th");
     periodCell.textContent = getPeriodName(period);
     row.appendChild(periodCell);
 
-    // 各曜日の教科選択欄
     days.forEach(day => {
       const cell = document.createElement("td");
       const select = document.createElement("select");
@@ -262,13 +252,11 @@ function createTimetable() {
       select.dataset.day = day.id;
       select.dataset.period = period;
 
-      // 未設定
       const emptyOption = document.createElement("option");
       emptyOption.value = "";
       emptyOption.textContent = "未設定";
       select.appendChild(emptyOption);
 
-      // 登録済みの教科
       availableSubjects.forEach(subject => {
         const option = document.createElement("option");
 
@@ -294,7 +282,6 @@ function createTimetable() {
 // ==============================
 
 async function loadTimetable() {
-  // 入力欄をいったん空にする
   document.querySelectorAll(".timetable-select").forEach(select => {
     select.value = "";
   });
@@ -302,11 +289,8 @@ async function loadTimetable() {
   let timetable = [];
 
   if (currentGrade.startsWith("高校")) {
-    // 高校生：選択中の週の時間割
     timetable = await getWeeklyTimetable(currentWeekStart);
 
-    // 週別時間割がまだ一度も保存されていない場合は、
-    // 従来の基本時間割を参考として表示する
     if (
       timetable.length === 0 &&
       !(await hasWeeklyTimetable())
@@ -314,11 +298,9 @@ async function loadTimetable() {
       timetable = await getTimetable();
     }
   } else {
-    // 中学生：基本時間割
     timetable = await getTimetable();
   }
 
-  // 取得したデータを入力欄に反映
   timetable.forEach(item => {
     const selector =
       `.timetable-select[data-day="${item.day}"][data-period="${item.period}"]`;
@@ -342,7 +324,6 @@ async function saveCurrentTimetable() {
   const timetable = [];
 
   selects.forEach(select => {
-    // 未設定の欄は保存しない
     if (!select.value) {
       return;
     }
@@ -366,10 +347,8 @@ async function saveCurrentTimetable() {
     message.textContent = "保存しています……";
 
     if (currentGrade.startsWith("高校")) {
-      // 高校生：週別の時間割として保存
       await saveWeeklyTimetable(currentWeekStart, timetable);
     } else {
-      // 中学生：基本時間割として保存
       await saveTimetable(timetable);
     }
 
@@ -385,7 +364,6 @@ async function saveCurrentTimetable() {
     saveButton.disabled = false;
   }
 
-  // メッセージを3秒後に消す
   setTimeout(() => {
     message.textContent = "";
   }, 3000);
@@ -428,23 +406,8 @@ function setupTimetablePhotoPreview() {
   photoInput.addEventListener("change", () => {
     const file = photoInput.files[0];
 
-    if (!file) {
-      return;
-    }
+    if (!file) return;
 
-    // 写真を選択したら読み取りボタンを有効にする
-    readButton.disabled = false;
-
-    // 前回の読み取り結果を消す
-    const status = document.getElementById("timetableOcrStatus");
-    const resultArea = document.getElementById("timetableOcrResult");
-    const resultText = document.getElementById("timetableOcrText");
-
-    if (status) status.textContent = "";
-    if (resultArea) resultArea.hidden = true;
-    if (resultText) resultText.value = "";
-
-    // 画像ファイルか確認
     if (!file.type.startsWith("image/")) {
       alert("画像ファイルを選択してください。");
       photoInput.value = "";
@@ -452,12 +415,25 @@ function setupTimetablePhotoPreview() {
       return;
     }
 
-    // 前の写真のURLを解放
+    readButton.disabled = false;
+
+    const status =
+      document.getElementById("timetableOcrStatus");
+
+    const resultArea =
+      document.getElementById("timetableOcrResult");
+
+    const resultText =
+      document.getElementById("timetableOcrText");
+
+    if (status) status.textContent = "";
+    if (resultArea) resultArea.hidden = true;
+    if (resultText) resultText.value = "";
+
     if (timetablePhotoUrl) {
       URL.revokeObjectURL(timetablePhotoUrl);
     }
 
-    // 選択した写真を表示
     timetablePhotoUrl = URL.createObjectURL(file);
 
     previewImage.src = timetablePhotoUrl;
@@ -472,69 +448,95 @@ function setupTimetablePhotoPreview() {
     previewImage.removeAttribute("src");
     preview.hidden = true;
 
-    // 使用済みURLを解放
     if (timetablePhotoUrl) {
       URL.revokeObjectURL(timetablePhotoUrl);
       timetablePhotoUrl = null;
     }
   });
 
-  // 読み取りボタンを押したとき
-  readButton.addEventListener("click", readTimetablePhoto);
+  // 読み取りボタン
+  readButton.addEventListener(
+    "click",
+    readTimetablePhoto
+  );
 }
 
+
 // ==============================
-// 時間割写真の文字読み取り
+// OCRエンジン
 // ==============================
 
 let timetableOcrWorker = null;
 let timetableOcrWorkerPromise = null;
 
-// OCRエンジンを必要なときだけ読み込む
+// Tesseract.jsを読み込む
 async function loadTesseract() {
   if (window.Tesseract) return;
 
   await new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+
+    script.src =
+      "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+
     script.onload = resolve;
-    script.onerror = () => reject(new Error("OCRエンジンを読み込めませんでした。通信環境を確認してください。"));
+
+    script.onerror = () => {
+      reject(
+        new Error(
+          "OCRエンジンを読み込めませんでした。通信環境を確認してください。"
+        )
+      );
+    };
+
     document.head.appendChild(script);
   });
 }
 
 // 日本語OCRワーカーを作成して再利用する
 async function getTesseractWorker(statusElement) {
-  if (timetableOcrWorker) return timetableOcrWorker;
+  if (timetableOcrWorker) {
+    return timetableOcrWorker;
+  }
 
   if (!timetableOcrWorkerPromise) {
     timetableOcrWorkerPromise = (async () => {
       await loadTesseract();
 
-      // 日本語OCRを使用
       const worker = await Tesseract.createWorker("jpn", 1, {
         logger: (message) => {
           if (!statusElement) return;
 
-          if (message.status === "loading language traineddata") {
-            statusElement.textContent = "日本語の読み取りデータを準備しています...";
-          } else if (message.status === "recognizing text") {
-            statusElement.textContent = `文字を読み取っています... ${Math.round(message.progress * 100)}%`;
-          } else if (message.status === "initializing tesseract") {
-            statusElement.textContent = "OCRエンジンを準備しています...";
+          if (
+            message.status === "loading language traineddata"
+          ) {
+            statusElement.textContent =
+              "日本語の読み取りデータを準備しています...";
+
+          } else if (
+            message.status === "recognizing text"
+          ) {
+            statusElement.textContent =
+              `文字を読み取っています... ${Math.round(
+                message.progress * 100
+              )}%`;
+
+          } else if (
+            message.status === "initializing tesseract"
+          ) {
+            statusElement.textContent =
+              "OCRエンジンを準備しています...";
           }
         }
       });
 
-      // 1つのマスを1行の文字として認識させる
-      if (typeof worker.setParameters === "function") {
-        await worker.setParameters({
-          tessedit_pageseg_mode: "7",
-          preserve_interword_spaces: "1"
-        });
-      }
+      await worker.setParameters({
+        tessedit_pageseg_mode: "7",
+        preserve_interword_spaces: "1"
+      });
 
       return worker;
+
     })().catch((error) => {
       timetableOcrWorkerPromise = null;
       throw error;
@@ -542,45 +544,138 @@ async function getTesseractWorker(statusElement) {
   }
 
   timetableOcrWorker = await timetableOcrWorkerPromise;
+
   return timetableOcrWorker;
 }
 
+
+// ==============================
+// 時間割の位置情報
+// ==============================
+
 // 写真内の曜日・時限ごとのマスの位置
-// xは月〜金の左右境界、yは1〜7限の上下境界
 const SCHOOL_TIMETABLE_TEMPLATE = {
-  x: [0.137, 0.306, 0.473, 0.641, 0.809, 0.988],
-  y: [0.222, 0.328, 0.434, 0.544, 0.651, 0.758, 0.865, 0.975],
-  dayIds: ["monday", "tuesday", "wednesday", "thursday", "friday"],
-  dayNames: ["月", "火", "水", "木", "金"]
+  x: [
+    0.137,
+    0.306,
+    0.473,
+    0.641,
+    0.809,
+    0.988
+  ],
+
+  y: [
+    0.222,
+    0.328,
+    0.434,
+    0.544,
+    0.651,
+    0.758,
+    0.865,
+    0.975
+  ],
+
+  dayIds: [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday"
+  ],
+
+  dayNames: [
+    "月",
+    "火",
+    "水",
+    "木",
+    "金"
+  ]
 };
 
-// マスを切り出し、色付き背景を白に近づけて文字を見やすくする
-function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
+
+// ==============================
+// 画像加工
+// ==============================
+
+// OCR用の画像を作成する
+//
+// mode:
+//   "normal"     通常のグレースケール
+//   "contrast"   コントラスト強調
+//   "threshold"  白黒2値化
+//
+function makeTimetableCellCanvas(
+  source,
+  x1,
+  y1,
+  x2,
+  y2,
+  mode = "normal"
+) {
   const width = x2 - x1;
   const height = y2 - y1;
 
-  // 罫線をOCRに拾わせないよう、マスの端を少し内側にする
+  // 罫線を拾いにくくするため、少し内側を切り取る
   const padX = Math.round(width * 0.055);
   const padY = Math.round(height * 0.12);
+
   const left = Math.max(0, x1 + padX);
   const top = Math.max(0, y1 + padY);
-  const cropWidth = Math.max(1, width - padX * 2);
-  const cropHeight = Math.max(1, height - padY * 2);
 
-  // 小さい文字を拡大
-  const scale = Math.min(4, Math.max(2, 1100 / Math.max(cropWidth, cropHeight)));
+  const cropWidth = Math.max(
+    1,
+    width - padX * 2
+  );
+
+  const cropHeight = Math.max(
+    1,
+    height - padY * 2
+  );
+
+  // 文字を拡大する
+  const scale = 3;
+
   const canvas = document.createElement("canvas");
+
   canvas.width = Math.round(cropWidth * scale);
   canvas.height = Math.round(cropHeight * scale);
 
-  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const context = canvas.getContext(
+    "2d",
+    { willReadFrequently: true }
+  );
+
   context.fillStyle = "white";
-  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.fillRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  context.drawImage(source, left, top, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
 
-  const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+  context.drawImage(
+    source,
+    left,
+    top,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
+  const imageData = context.getImageData(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
   const data = imageData.data;
 
   for (let i = 0; i < data.length; i += 4) {
@@ -590,20 +685,38 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
 
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
+
     const saturation = max - min;
     const brightness = (r + g + b) / 3;
 
-    // 青・オレンジなどの色付き背景を白にする。
-    // 黒に近い文字は彩度が低いため残す。
     let value;
 
+    // 色付き背景を白に近づける
     if (saturation > 28 && brightness > 65) {
       value = 255;
-    } else {
-      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
 
-      // 文字と背景の明るさの差を大きくする
-      value = Math.max(0, Math.min(255, (gray - 125) * 1.8 + 125));
+    } else {
+      const gray =
+        0.299 * r +
+        0.587 * g +
+        0.114 * b;
+
+      if (mode === "normal") {
+        value = gray;
+
+      } else if (mode === "contrast") {
+        value = Math.max(
+          0,
+          Math.min(
+            255,
+            (gray - 125) * 1.8 + 125
+          )
+        );
+
+      } else {
+        // 白黒2値化
+        value = gray < 165 ? 0 : 255;
+      }
     }
 
     data[i] = value;
@@ -612,13 +725,31 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
   }
 
   context.putImageData(imageData, 0, 0);
+
   return canvas;
 }
 
-// 空欄判定：背景を白にした画像の中に十分な量の黒い画素があるか調べる
+
+// ==============================
+// 空欄判定
+// ==============================
+
 function isTimetableCellBlank(canvas) {
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const context = canvas.getContext(
+    "2d",
+    { willReadFrequently: true }
+  );
+
+  const {
+    data,
+    width,
+    height
+  } = context.getImageData(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
 
   let darkPixels = 0;
   let checkedPixels = 0;
@@ -626,81 +757,233 @@ function isTimetableCellBlank(canvas) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const index = (y * width + x) * 4;
-      const brightness = (data[index] + data[index + 1] + data[index + 2]) / 3;
+
+      const brightness =
+        (
+          data[index] +
+          data[index + 1] +
+          data[index + 2]
+        ) / 3;
 
       checkedPixels++;
 
-      if (brightness < 115) darkPixels++;
+      if (brightness < 115) {
+        darkPixels++;
+      }
     }
   }
 
-  const inkRatio = darkPixels / Math.max(1, checkedPixels);
+  const inkRatio =
+    darkPixels / Math.max(1, checkedPixels);
 
-  // 紙の汚れ程度の画素は無視する。閾値は写真に合わせた初期値。
   return inkRatio < 0.006;
 }
 
-// OCRで読み取った科目名を比較しやすい形に整える
+// ==============================
+// OCR結果の文字列を整える
+// ==============================
+
 function normalizeOcrSubjectName(value) {
   return String(value || "")
     .normalize("NFKC")
+    .replace(/[Ⅰⅰ]/g, "1")
+    .replace(/[Ⅱⅱ]/g, "2")
+    .replace(/[Ⅲⅲ]/g, "3")
+    .replace(/[Ⅳⅳ]/g, "4")
+    .replace(/[αΑ]/g, "α")
+    .replace(/[βΒ]/g, "β")
+    .replace(/[γΓ]/g, "γ")
+    .replace(/[Ａ-Ｚａ-ｚ]/g, char =>
+      char.normalize("NFKC")
+    )
     .replace(/[\s　]/g, "")
-    .replace(/[‐‑‒–—ー]/g, "")
+    .replace(/[‐-‒–—ー]/g, "")
     .replace(/[()（）「」『』【】]/g, "")
     .toLowerCase();
 }
 
-// 文字列同士の編集距離を求める
+
+// ==============================
+// 文字列の編集距離
+// ==============================
+
 function getEditDistance(a, b) {
-  const previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const matrix = Array.from(
+    { length: a.length + 1 },
+    () => Array(b.length + 1).fill(0)
+  );
+
+  for (let i = 0; i <= a.length; i++) {
+    matrix[i][0] = i;
+  }
+
+  for (let j = 0; j <= b.length; j++) {
+    matrix[0][j] = j;
+  }
 
   for (let i = 1; i <= a.length; i++) {
-    let diagonal = previous[0];
-    previous[0] = i;
-
     for (let j = 1; j <= b.length; j++) {
-      const above = previous[j];
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const cost =
+        a[i - 1] === b[j - 1] ? 0 : 1;
 
-      previous[j] = Math.min(
-        previous[j] + 1,
-        previous[j - 1] + 1,
-        diagonal + cost
+      matrix[i][j] = Math.min(
+        matrix[i - 1][j] + 1,
+        matrix[i][j - 1] + 1,
+        matrix[i - 1][j - 1] + cost
       );
-
-      diagonal = above;
     }
   }
 
-  return previous[b.length];
+  return matrix[a.length][b.length];
 }
 
-// OCR文字に近い登録済み科目を候補として取得する
+
+// ==============================
+// 科目名の類似度
+// ==============================
+
+function calculateSubjectSimilarity(ocrText, subjectName) {
+  const a = normalizeOcrSubjectName(ocrText);
+  const b = normalizeOcrSubjectName(subjectName);
+
+  if (!a || !b) return 0;
+
+  if (a === b) return 1;
+
+  const distance = getEditDistance(a, b);
+  const maxLength = Math.max(a.length, b.length);
+
+  return Math.max(
+    0,
+    1 - distance / maxLength
+  );
+}
+
+
+// ==============================
+// 登録済み科目との照合
+// ==============================
+
 function findSubjectCandidates(ocrText) {
-  const target = normalizeOcrSubjectName(ocrText);
+  const candidates = availableSubjects.map(subject => {
+    const names = [
+      subject.name,
+      subject.officialName,
+      ...(Array.isArray(subject.aliases)
+        ? subject.aliases
+        : [])
+    ].filter(Boolean);
 
-  if (!target) return [];
+    const similarity = Math.max(
+      ...names.map(name =>
+        calculateSubjectSimilarity(ocrText, name)
+      ),
+      0
+    );
 
-  return availableSubjects
-    .map(subject => {
-      const name = normalizeOcrSubjectName(subject.name);
-      const distance = getEditDistance(target, name);
-      const length = Math.max(target.length, name.length, 1);
+    return {
+      subject,
+      similarity
+    };
+  });
 
-      return {
-        subject,
-        similarity: 1 - distance / length
-      };
-    })
+  return candidates
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, 3);
 }
 
-// OCR結果を時間割の入力欄に反映する
-// 自信のない候補は誤登録防止のため自動入力しない
+
+// ==============================
+// 複数のOCR結果を比較する
+// ==============================
+
+function selectBestOcrResult(results) {
+  const cleaned = results
+    .map(text =>
+      String(text || "")
+        .replace(/[\r\n]+/g, " ")
+        .replace(/[|｜]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
+    .filter(Boolean);
+
+  if (cleaned.length === 0) {
+    return "";
+  }
+
+  // 同じ結果が複数回出た場合は優先する
+  const counts = new Map();
+
+  cleaned.forEach(text => {
+    const normalized =
+      normalizeOcrSubjectName(text);
+
+    counts.set(
+      normalized,
+      (counts.get(normalized) || 0) + 1
+    );
+  });
+
+  const sorted = cleaned.slice().sort((a, b) => {
+    const countA =
+      counts.get(normalizeOcrSubjectName(a)) || 0;
+
+    const countB =
+      counts.get(normalizeOcrSubjectName(b)) || 0;
+
+    return countB - countA;
+  });
+
+  return sorted[0];
+}
+
+
+// ==============================
+// 科目候補を安全に判定する
+// ==============================
+
+function judgeOcrSubject(ocrText) {
+  const candidates =
+    findSubjectCandidates(ocrText);
+
+  const best = candidates[0];
+  const second = candidates[1];
+
+  if (!best) {
+    return {
+      confident: false,
+      candidates
+    };
+  }
+
+  const difference =
+    best.similarity -
+    (second ? second.similarity : 0);
+
+  // 完全一致以外は慎重に判定
+  const confident =
+    best.similarity >= 0.78 &&
+    difference >= 0.10;
+
+  return {
+    confident,
+    best,
+    candidates
+  };
+}
+
+
+// ==============================
+// OCR結果を時間割に反映する
+// ==============================
+
 function applyTimetableOcrResult() {
-  const resultText = document.getElementById("timetableOcrText");
-  const message = document.getElementById("timetableOcrApplyMessage");
+  const resultText =
+    document.getElementById("timetableOcrText");
+
+  const message =
+    document.getElementById("timetableOcrApplyMessage");
 
   if (!resultText) return;
 
@@ -716,24 +999,28 @@ function applyTimetableOcrResult() {
   let unmatched = 0;
 
   resultText.value.split("\n").forEach(line => {
-    const match = line.match(/^【([月火水木金])・([1-7])限】\s*(.*)$/);
+    const match = line.match(
+      /^【([月火水木金])・([1-7])限】\s*(.*)$/
+    );
 
     if (!match) return;
 
-    const [, dayName, periodText, rawSubject] = match;
+    const [, dayName, periodText, rawSubject] =
+      match;
+
     const text = rawSubject.trim();
 
-    if (!text || text === "（空欄）" || text === "(空欄)") return;
+    if (
+      !text ||
+      text === "（空欄）" ||
+      text === "(空欄)"
+    ) {
+      return;
+    }
 
-    const candidates = findSubjectCandidates(text);
-    const best = candidates[0];
-    const second = candidates[1];
+    const judgment = judgeOcrSubject(text);
 
-    const confident = best &&
-      best.similarity >= 0.78 &&
-      (!second || best.similarity - second.similarity >= 0.10);
-
-    if (!confident) {
+    if (!judgment.confident) {
       unmatched++;
       return;
     }
@@ -741,10 +1028,13 @@ function applyTimetableOcrResult() {
     const selector =
       `.timetable-select[data-day="${dayMap[dayName]}"][data-period="${Number(periodText)}"]`;
 
-    const select = document.querySelector(selector);
+    const select =
+      document.querySelector(selector);
 
     if (select) {
-      select.value = String(best.subject.id);
+      select.value =
+        String(judgment.best.subject.id);
+
       applied++;
     }
   });
@@ -756,15 +1046,25 @@ function applyTimetableOcrResult() {
 }
 
 // ==============================
-// 写真を読み取り、全35マスの結果を表示する
+// 時間割写真を読み取る
 // ==============================
 
 async function readTimetablePhoto() {
-  const photoInput = document.getElementById("timetablePhoto");
-  const status = document.getElementById("timetableOcrStatus");
-  const resultArea = document.getElementById("timetableOcrResult");
-  const resultText = document.getElementById("timetableOcrText");
-  const readButton = document.getElementById("readTimetablePhotoButton");
+  const photoInput =
+    document.getElementById("timetablePhoto");
+
+  const status =
+    document.getElementById("timetableOcrStatus");
+
+  const resultArea =
+    document.getElementById("timetableOcrResult");
+
+  const resultText =
+    document.getElementById("timetableOcrText");
+
+  const readButton =
+    document.getElementById("readTimetablePhotoButton");
+
   const file = photoInput?.files?.[0];
 
   if (!file) {
@@ -772,7 +1072,9 @@ async function readTimetablePhoto() {
     return;
   }
 
-  if (!status || !resultArea || !resultText || !readButton) return;
+  if (!status || !resultArea || !resultText || !readButton) {
+    return;
+  }
 
   readButton.disabled = true;
   resultArea.hidden = true;
@@ -782,19 +1084,26 @@ async function readTimetablePhoto() {
 
   try {
     const image = new Image();
+
     imageUrl = URL.createObjectURL(file);
 
     await new Promise((resolve, reject) => {
       image.onload = resolve;
-      image.onerror = () => reject(new Error("写真を開けませんでした。"));
+      image.onerror = () =>
+        reject(new Error("写真を開けませんでした。"));
+
       image.src = imageUrl;
     });
 
+    // 元画像をCanvasに変換
     const source = document.createElement("canvas");
+
     source.width = image.naturalWidth;
     source.height = image.naturalHeight;
+
     source.getContext("2d").drawImage(image, 0, 0);
 
+    // 画像の縦横比を確認
     const ratio = source.width / source.height;
 
     if (ratio < 1.55 || ratio > 2.25) {
@@ -804,39 +1113,82 @@ async function readTimetablePhoto() {
     }
 
     const worker = await getTesseractWorker(status);
+
     const template = SCHOOL_TIMETABLE_TEMPLATE;
+
     const lines = [];
+
     const total = 35;
     let done = 0;
 
+    // 7時限 × 5曜日
     for (let row = 0; row < 7; row++) {
       for (let col = 0; col < 5; col++) {
-        const x1 = Math.round(template.x[col] * source.width);
-        const x2 = Math.round(template.x[col + 1] * source.width);
-        const y1 = Math.round(template.y[row] * source.height);
-        const y2 = Math.round(template.y[row + 1] * source.height);
+        const x1 = Math.round(
+          template.x[col] * source.width
+        );
 
-        const crop =
-          makeTimetableCellCanvas(source, x1, y1, x2, y2);
+        const x2 = Math.round(
+          template.x[col + 1] * source.width
+        );
+
+        const y1 = Math.round(
+          template.y[row] * source.height
+        );
+
+        const y2 = Math.round(
+          template.y[row + 1] * source.height
+        );
 
         const dayName = template.dayNames[col];
         const period = row + 1;
 
-        let recognizedText = "（空欄）";
+        const ocrResults = [];
 
-        // 先に空欄かどうかを調べ、空欄ならOCRを省略する
-        if (!isTimetableCellBlank(crop)) {
+        // 3種類の画像加工を試す
+        const modes = [
+          "normal",
+          "contrast",
+          "threshold"
+        ];
+
+        for (const mode of modes) {
+          const crop = makeTimetableCellCanvas(
+            source,
+            x1,
+            y1,
+            x2,
+            y2,
+            mode
+          );
+
+          // 空欄判定は通常画像で実施
+          if (
+            mode === "normal" &&
+            isTimetableCellBlank(crop)
+          ) {
+            break;
+          }
+
           const result = await worker.recognize(crop);
 
-          recognizedText = String(result.data.text || "")
+          const text = String(result.data.text || "")
             .replace(/[\r\n]+/g, " ")
             .replace(/[|｜]/g, " ")
             .replace(/\s+/g, " ")
             .trim();
 
-          if (!recognizedText) {
-            recognizedText = "（空欄）";
+          if (text) {
+            ocrResults.push(text);
           }
+        }
+
+        // 認識結果を比較して採用
+        let recognizedText =
+          selectBestOcrResult(ocrResults);
+
+        if (!recognizedText) {
+          recognizedText = "（空欄）";
         }
 
         lines.push(
@@ -851,13 +1203,17 @@ async function readTimetablePhoto() {
     }
 
     resultText.value = lines.join("\n");
+
     resultArea.hidden = false;
 
     status.textContent =
       "読み取りが完了しました。誤認識がないか確認・修正してから「時間割に反映」を押してください。";
 
   } catch (error) {
-    console.error("時間割のOCRに失敗しました:", error);
+    console.error(
+      "時間割のOCRに失敗しました:",
+      error
+    );
 
     status.textContent =
       error.message ||
@@ -871,6 +1227,7 @@ async function readTimetablePhoto() {
     readButton.disabled = false;
   }
 }
+
 
 // ==============================
 // OCR結果を時間割に反映するボタン
