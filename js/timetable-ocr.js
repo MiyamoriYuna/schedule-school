@@ -69,6 +69,7 @@ async function getTesseractWorker(statusElement) {
   return timetableOcrWorker;
 }
 
+
 // ========================================
 // 2. OpenCV.jsの読み込み
 // ========================================
@@ -76,29 +77,64 @@ async function getTesseractWorker(statusElement) {
 let timetableOpenCvPromise = null;
 
 async function loadOpenCv() {
-  if (window.cv && window.cv.Mat) return window.cv;
+  if (window.cv && window.cv.Mat) {
+    return window.cv;
+  }
 
   if (!timetableOpenCvPromise) {
     timetableOpenCvPromise = new Promise((resolve, reject) => {
       const script = document.createElement("script");
 
       script.src =
-        "https://docs.opencv.org/4.x/opencv.js";
+        "https://docs.opencv.org/4.13.0/opencv.js";
+
+      const timeout = setTimeout(() => {
+        script.remove();
+
+        reject(
+          new Error(
+            "画像処理エンジンの準備に時間がかかっています。ページを再読み込みして、もう一度試してください。"
+          )
+        );
+      }, 30000);
 
       script.onload = () => {
-        const waitForOpenCv = () => {
+        const startTime = Date.now();
+
+        const checkReady = () => {
           if (window.cv && window.cv.Mat) {
+            clearTimeout(timeout);
             resolve(window.cv);
-          } else {
-            setTimeout(waitForOpenCv, 100);
+            return;
           }
+
+          if (Date.now() - startTime > 30000) {
+            clearTimeout(timeout);
+
+            reject(
+              new Error(
+                "画像処理エンジンを初期化できませんでした。"
+              )
+            );
+
+            return;
+          }
+
+          setTimeout(checkReady, 100);
         };
 
-        waitForOpenCv();
+        checkReady();
       };
 
       script.onerror = () => {
-        reject(new Error("画像処理エンジンを読み込めませんでした。"));
+        clearTimeout(timeout);
+        script.remove();
+
+        reject(
+          new Error(
+            "画像処理エンジンを読み込めませんでした。通信環境または読み込み先を確認してください。"
+          )
+        );
       };
 
       document.head.appendChild(script);
@@ -110,6 +146,7 @@ async function loadOpenCv() {
 
   return timetableOpenCvPromise;
 }
+
 
 // ========================================
 // 3. 表の四隅を検出
