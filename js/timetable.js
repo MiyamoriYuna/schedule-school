@@ -1,4 +1,3 @@
-
 // ==============================
 // 時間割設定
 // ==============================
@@ -392,7 +391,6 @@ async function saveCurrentTimetable() {
   }, 3000);
 }
 
-
 // ==============================
 // 時間割写真のプレビュー
 // ==============================
@@ -487,7 +485,6 @@ function setupTimetablePhotoPreview() {
 
 // ==============================
 // 時間割写真の文字読み取り
-// 現在の学校の時間割形式（月〜金・1〜7限）に対応
 // ==============================
 
 let timetableOcrWorker = null;
@@ -513,9 +510,12 @@ async function getTesseractWorker(statusElement) {
   if (!timetableOcrWorkerPromise) {
     timetableOcrWorkerPromise = (async () => {
       await loadTesseract();
+
+      // 日本語OCRを使用
       const worker = await Tesseract.createWorker("jpn", 1, {
         logger: (message) => {
           if (!statusElement) return;
+
           if (message.status === "loading language traineddata") {
             statusElement.textContent = "日本語の読み取りデータを準備しています...";
           } else if (message.status === "recognizing text") {
@@ -533,6 +533,7 @@ async function getTesseractWorker(statusElement) {
           preserve_interword_spaces: "1"
         });
       }
+
       return worker;
     })().catch((error) => {
       timetableOcrWorkerPromise = null;
@@ -586,6 +587,7 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
+
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     const saturation = max - min;
@@ -594,11 +596,14 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
     // 青・オレンジなどの色付き背景を白にする。
     // 黒に近い文字は彩度が低いため残す。
     let value;
+
     if (saturation > 28 && brightness > 65) {
       value = 255;
     } else {
       const gray = 0.299 * r + 0.587 * g + 0.114 * b;
-      value = Math.max(0, Math.min(255, (gray - 145) * 1.45 + 145));
+
+      // 文字と背景の明るさの差を大きくする
+      value = Math.max(0, Math.min(255, (gray - 125) * 1.8 + 125));
     }
 
     data[i] = value;
@@ -614,6 +619,7 @@ function makeTimetableCellCanvas(source, x1, y1, x2, y2) {
 function isTimetableCellBlank(canvas) {
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+
   let darkPixels = 0;
   let checkedPixels = 0;
 
@@ -621,43 +627,30 @@ function isTimetableCellBlank(canvas) {
     for (let x = 0; x < width; x++) {
       const index = (y * width + x) * 4;
       const brightness = (data[index] + data[index + 1] + data[index + 2]) / 3;
+
       checkedPixels++;
+
       if (brightness < 115) darkPixels++;
     }
   }
 
   const inkRatio = darkPixels / Math.max(1, checkedPixels);
+
   // 紙の汚れ程度の画素は無視する。閾値は写真に合わせた初期値。
   return inkRatio < 0.006;
 }
 
-// ==============================
-// OCR用の教科名を正規化
-// ==============================
-
+// OCRで読み取った科目名を比較しやすい形に整える
 function normalizeOcrSubjectName(value) {
   return String(value || "")
-    // ローマ数字を先に通常の数字へ変換
-    .replace(/[Ⅰⅰ]/g, "1")
-    .replace(/[Ⅱⅱ]/g, "2")
-    .replace(/[Ⅲⅲ]/g, "3")
-    .replace(/[Ⅳⅳ]/g, "4")
-    // 全角英数字などを半角に統一
     .normalize("NFKC")
-    .replace(/[Iｉ]/g, "1")
-    .replace(/[II]/g, "2")
-    .replace(/[III]/g, "3")
-    .replace(/[IV]/g, "4")
     .replace(/[\s　]/g, "")
     .replace(/[‐‑‒–—ー]/g, "")
     .replace(/[()（）「」『』【】]/g, "")
     .toLowerCase();
 }
 
-// ==============================
-// 文字列の編集距離を計算
-// ==============================
-
+// 文字列同士の編集距離を求める
 function getEditDistance(a, b) {
   const previous = Array.from({ length: b.length + 1 }, (_, i) => i);
 
@@ -668,11 +661,13 @@ function getEditDistance(a, b) {
     for (let j = 1; j <= b.length; j++) {
       const above = previous[j];
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+
       previous[j] = Math.min(
         previous[j] + 1,
         previous[j - 1] + 1,
         diagonal + cost
       );
+
       diagonal = above;
     }
   }
@@ -680,33 +675,7 @@ function getEditDistance(a, b) {
   return previous[b.length];
 }
 
-// ==============================
-// 共通する文字の数を調べる
-// 順番が多少違っていても一致数を確認する
-// ==============================
-
-function getCommonCharacterCount(a, b) {
-  const characters = Array.from(a);
-  const remaining = Array.from(b);
-
-  let count = 0;
-
-  characters.forEach(character => {
-    const index = remaining.indexOf(character);
-
-    if (index !== -1) {
-      count++;
-      remaining.splice(index, 1);
-    }
-  });
-
-  return count;
-}
-
-// ==============================
-// OCR文字に近い登録済み科目を候補として取得
-// ==============================
-
+// OCR文字に近い登録済み科目を候補として取得する
 function findSubjectCandidates(ocrText) {
   const target = normalizeOcrSubjectName(ocrText);
 
@@ -714,87 +683,21 @@ function findSubjectCandidates(ocrText) {
 
   return availableSubjects
     .map(subject => {
-      const names = [
-        subject.name,
-        subject.officialName,
-        ...(subject.aliases || [])
-      ].filter(Boolean);
-
-      const similarities = names.map(name => {
-        const normalized = normalizeOcrSubjectName(name);
-
-        if (!normalized) return 0;
-
-        // 完全一致
-        if (target === normalized) {
-          return 1;
-        }
-
-        const targetLength = Array.from(target).length;
-        const nameLength = Array.from(normalized).length;
-
-        const shorter = targetLength <= nameLength
-          ? target
-          : normalized;
-
-        const longer = targetLength > nameLength
-          ? target
-          : normalized;
-
-        const shorterLength = Math.min(targetLength, nameLength);
-        const longerLength = Math.max(targetLength, nameLength);
-
-        // 一方がもう一方に含まれている場合
-        if (longer.includes(shorter)) {
-          const ratio = shorterLength / Math.max(1, longerLength);
-
-          if (ratio >= 0.5) {
-            return 0.85 + ratio * 0.1;
-          }
-        }
-
-        // 共通する文字の割合
-        const commonCount =
-          getCommonCharacterCount(target, normalized);
-
-        const commonRatio =
-          commonCount / Math.max(1, longerLength);
-
-        // 半分以上の文字が一致している場合は評価を上げる
-        if (commonRatio >= 0.5) {
-          const lengthDifference =
-            Math.abs(targetLength - nameLength);
-
-          const lengthPenalty =
-            lengthDifference / Math.max(1, longerLength);
-
-          return Math.min(
-            0.94,
-            0.78 + commonRatio * 0.12 - lengthPenalty * 0.05
-          );
-        }
-
-        // 通常の編集距離による比較
-        const distance = getEditDistance(target, normalized);
-        const length = Math.max(targetLength, nameLength, 1);
-
-        return Math.max(0, 1 - distance / length);
-      });
+      const name = normalizeOcrSubjectName(subject.name);
+      const distance = getEditDistance(target, name);
+      const length = Math.max(target.length, name.length, 1);
 
       return {
         subject,
-        similarity: Math.max(0, ...similarities)
+        similarity: 1 - distance / length
       };
     })
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, 3);
 }
 
-// ==============================
 // OCR結果を時間割の入力欄に反映する
 // 自信のない候補は誤登録防止のため自動入力しない
-// ==============================
-
 function applyTimetableOcrResult() {
   const resultText = document.getElementById("timetableOcrText");
   const message = document.getElementById("timetableOcrApplyMessage");
